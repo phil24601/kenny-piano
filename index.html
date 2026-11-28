@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Piano Practice</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE friendly and calm, readable from the piano bench
+   IDEA a practice log printed on a piano's fallboard: ivory and ebony, a gold minute ring
+   PICTURE one segmented ring per kid, a tick for every minute heard
+   COLOUR ebony #17130f ground, ivory text, gold progress, green when done
+   TYPE Barlow Condensed for names and numbers, Barlow for notes
+   LAYOUT pick-your-name screen with three rings; practice screen with one big ring */
+:root{--bg:#17130f;--panel:#221c17;--line:#3a3129;--ink:#f6efe3;--mute:#b5a998;--gold:#e9c46a;--ok:#6fdc8c;--seg:#43392f}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{background:var(--bg) repeating-linear-gradient(90deg,rgba(255,255,255,.018) 0 2px,transparent 2px 9px);color:var(--ink);font:17px/1.4 Barlow,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.view{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(14px,3vh,30px);padding:clamp(16px,3vh,32px) max(3vw,16px);text-align:center}
+.view[hidden]{display:none}
+h1{margin:0;font:700 clamp(34px,6.5vh,60px)/1 "Barlow Condensed",sans-serif}
+.sub{color:var(--mute);font-size:clamp(15px,2.4vh,21px)}
+.kids{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(12px,2.4vw,28px);width:min(1100px,100%)}
+.kid{border:2px solid var(--line);background:var(--panel);color:var(--ink);border-radius:22px;padding:clamp(14px,2.6vh,26px) 12px;display:flex;flex-direction:column;align-items:center;gap:10px;cursor:pointer;touch-action:manipulation;font:inherit;box-shadow:0 8px 0 rgba(0,0,0,.35)}
+.kid:active{transform:translateY(4px);box-shadow:0 4px 0 rgba(0,0,0,.35)}
+.kid .ring{width:min(26vh,210px);height:min(26vh,210px)}
+.kid b{font:700 clamp(32px,6vh,54px)/1 "Barlow Condensed",sans-serif}
+.kid small{color:var(--mute);font-size:clamp(15px,2.2vh,19px)}
+.kid.fin{border-color:var(--ok)}.kid.fin small{color:var(--ok)}
+.ring svg{display:block;width:100%;height:100%;overflow:visible}
+.seg{fill:none;stroke:var(--seg);stroke-width:9}
+.seg.on{stroke:var(--gold)}
+.seg.cur{stroke:var(--gold);opacity:.45}
+.hearing .seg.cur{animation:blink 1s ease-in-out infinite}
+@keyframes blink{50%{opacity:.9}}
+.num{font:700 38px "Barlow Condensed",sans-serif;fill:var(--ink)}
+.unit{font:600 9.5px Barlow,sans-serif;fill:var(--mute)}
+.big{width:min(56vh,82vw);height:min(56vh,82vw)}
+.big .num{font-size:40px}
+.who{font:700 clamp(40px,8vh,72px)/1 "Barlow Condensed",sans-serif}
+.status{display:flex;align-items:center;gap:12px;font:600 clamp(18px,3vh,26px) "Barlow Condensed",sans-serif;color:var(--mute);min-height:1.3em}
+.hearing .status{color:var(--gold)}
+.meter{width:120px;height:10px;border-radius:5px;background:var(--seg);overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:var(--gold);transition:width .15s}
+.btn{border:2px solid var(--line);background:transparent;color:var(--mute);border-radius:14px;font:600 20px Barlow,sans-serif;padding:12px 26px;cursor:pointer;touch-action:manipulation}
+.btn.go{background:var(--gold);border-color:var(--gold);color:#2a1f0c;font-weight:700}
+.done h1{color:var(--ok)}
+.note{color:var(--mute);font-size:14px;max-width:560px}
+.err{color:#ff8f8f}
+canvas{position:fixed;inset:0;pointer-events:none;z-index:5}
+@media(max-width:700px){.kids{grid-template-columns:minmax(0,1fr)}.kid{flex-direction:row;justify-content:space-between;padding:12px 18px}.kid .ring{width:96px;height:96px}body{overflow:auto}.view{position:absolute;min-height:100%}}
+@media(prefers-reduced-motion:reduce){.hearing .seg.cur{animation:none}}
+</style>
+</head>
+<body>
+<section class="view" id="home">
+  <h1>Piano practice</h1>
+  <div class="sub" id="today">Tap your name, then play. Only minutes with piano sound count.</div>
+  <div class="kids" id="kids"></div>
+  <div class="note err" id="err" hidden></div>
+</section>
+<section class="view" id="session" hidden>
+  <div class="who" id="who"></div>
+  <div class="ring big" id="bigring"></div>
+  <div class="status"><span id="status">Listening for the piano</span><span class="meter"><i id="lvl"></i></span></div>
+  <button class="btn" id="stop" type="button">I'm taking a break</button>
+</section>
+<section class="view done" id="done" hidden>
+  <div class="ring big" id="donering"></div>
+  <h1 id="donemsg">All done!</h1>
+  <div class="sub" id="donesub"></div>
+  <button class="btn go" id="back" type="button">Back</button>
+</section>
+<canvas id="fx"></canvas>
+<script>
+(function(){
+var API='https://script.google.com/macros/s/AKfycbzGtMFs466wzDl4JiIFCHStmWyuAaeFHyB5OXuhHywv8p7CAulR6TKR_c12mSTf03VtqA/exec?mode=pianoapi&key=kp7Qm2xR';
+var KIDS=['James','Isaac','Evie'];
+var GOALS={James:45,Isaac:20,Evie:20};
+var $=function(id){return document.getElementById(id)};
+var srv={secs:{},goals:GOALS,day:''},who=null,pend={},sending=false,lastHeard=0,hearing=false,quietSince=0;
+var actx=null,analyser=null,stream=null,tbuf=null,fbuf=null,floor=0.02,frames=[];
+
+function esc(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function goal(k){return (srv.goals&&srv.goals[k])||GOALS[k]}
+function secsOf(k){return ((srv.secs&&srv.secs[k])||0)+(pend[k]||0)}
+
+/* ---------- ring: one segment per minute ---------- */
+function arc(a0,a1){var r=44,p=function(a){return [(50+r*Math.sin(a)).toFixed(2),(50-r*Math.cos(a)).toFixed(2)]};var s=p(a0),t=p(a1);return 'M'+s[0]+' '+s[1]+' A'+r+' '+r+' 0 0 1 '+t[0]+' '+t[1]}
+function ringSvg(g,secs,live){
+  if(secs>=g*60)return '<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48" fill="#6fdc8c"/><path d="M29 51l14 14 28-30" fill="none" stroke="#0f2e1a" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  var done=Math.floor(secs/60),gap=g>30?.035:.06,step=Math.PI*2/g,segs='';
+  for(var i=0;i<g;i++)segs+='<path class="seg'+(i<done?' on':(i===done&&live?' cur':''))+'" d="'+arc(i*step+gap,(i+1)*step-gap)+'"/>';
+  var left=Math.ceil((g*60-secs)/60);
+  return '<svg viewBox="0 0 100 100" aria-hidden="true">'+segs+'<text class="num" x="50" y="54" text-anchor="middle">'+left+'</text><text class="unit" x="50" y="69" text-anchor="middle">'+(left===1?'MINUTE LEFT':'MINUTES LEFT')+'</text></svg>';
+}
+
+/* ---------- screens ---------- */
+function show(id){['home','session','done'].forEach(function(v){$(v).hidden=v!==id})}
+var homeSig='';
+function renderHome(){
+  var sig=KIDS.map(function(k){return Math.floor(secsOf(k)/60)}).join(',');
+  if(sig===homeSig)return;homeSig=sig;
+  $('kids').innerHTML=KIDS.map(function(k){
+    var g=goal(k),s=secsOf(k),fin=s>=g*60;
+    return '<button class="kid'+(fin?' fin':'')+'" data-k="'+esc(k)+'" type="button"><div class="ring">'+ringSvg(g,s,false)+'</div><b>'+esc(k)+'</b><small>'+(fin?'Done for today':Math.floor(s/60)+' of '+g+' minutes')+'</small></button>';
+  }).join('');
+}
+var bigSig='';
+function renderSession(){
+  if(!who)return;
+  var g=goal(who),s=secsOf(who),sig=Math.floor(s/60)+':'+hearing;
+  document.body.classList.toggle('hearing',hearing);
+  $('status').textContent=hearing?'Hearing the piano':'Listening for the piano';
+  if(sig!==bigSig){bigSig=sig;$('bigring').innerHTML=ringSvg(g,s,true)}
+}
+
+/* ---------- server ---------- */
+function api(q){
+  return fetch(API+(q||'')+'&t='+Date.now(),{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(!j.ok)throw new Error(j.error||'error');return j});
+}
+function refresh(){api('').then(function(j){srv=j;$('err').hidden=true;renderHome();renderSession()},function(){$('err').hidden=false;$('err').textContent='Can\'t reach the practice log right now. Minutes will still be saved when it reconnects.'})}
+function flush(){
+  if(sending)return;
+  var k=KIDS.filter(function(x){return pend[x]>0})[0];if(!k)return;
+  var n=Math.min(30,pend[k]);sending=true;
+  api('&action=add&kid='+encodeURIComponent(k)+'&secs='+n).then(function(j){pend[k]-=n;srv=j;sending=false;renderSession();renderHome();if(KIDS.some(function(x){return pend[x]>0}))setTimeout(flush,500)},function(){sending=false});
+}
+
+/* ---------- listening ---------- */
+function startMic(){
+  if(stream)return Promise.resolve();
+  var AC=window.AudioContext||window.webkitAudioContext;
+  actx=actx||new AC();
+  return navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}}).then(function(s){
+    stream=s;var src=actx.createMediaStreamSource(s);
+    analyser=actx.createAnalyser();analyser.fftSize=4096;analyser.smoothingTimeConstant=.2;
+    src.connect(analyser);tbuf=new Float32Array(analyser.fftSize);fbuf=new Float32Array(analyser.frequencyBinCount);
+  });
+}
+// Piano sound = clearly louder than the room's background AND tonal (energy in sharp peaks, not hiss).
+function frame(){
+  if(!analyser)return;
+  analyser.getFloatTimeDomainData(tbuf);
+  var sum=0;for(var i=0;i<tbuf.length;i++)sum+=tbuf[i]*tbuf[i];
+  var rms=Math.sqrt(sum/tbuf.length);
+  floor=rms<floor?floor*.9+rms*.1:Math.min(floor*1.0015,.2);
+  analyser.getFloatFrequencyData(fbuf);
+  var hz=actx.sampleRate/analyser.fftSize,lo=Math.floor(50/hz),hi=Math.min(fbuf.length-1,Math.ceil(4200/hz));
+  var lg=0,ar=0,n=0,peak=-200;
+  for(var j=lo;j<=hi;j++){var db=fbuf[j];if(db>peak)peak=db;var p=Math.pow(10,db/10)+1e-12;lg+=Math.log(p);ar+=p;n++}
+  var flat=Math.exp(lg/n)/(ar/n);
+  var loud=rms>Math.max(floor*3,.006);
+  var tonal=flat<.18&&peak>-75;
+  var on=loud&&tonal;
+  if(on)lastHeard=Date.now();
+  $('lvl').style.width=Math.min(100,Math.round(rms/Math.max(floor*6,.03)*100))+'%';
+}
+// Each second counts if piano was heard within the last 3 seconds (bridges the gaps between notes).
+function second(){
+  if(!who)return;
+  hearing=Date.now()-lastHeard<3000;
+  var g=goal(who),before=secsOf(who);
+  if(hearing&&before<g*60){pend[who]=(pend[who]||0)+1;quietSince=0}else if(!hearing){quietSince=quietSince||Date.now()}
+  var after=secsOf(who);
+  if(before<g*60&&after>=g*60){flush();finish(who);return}
+  if(quietSince&&Date.now()-quietSince>5*60000){stopSession();return}
+  renderSession();
+}
+
+function begin(k){
+  who=k;bigSig='';hearing=false;quietSince=0;lastHeard=0;
+  $('who').textContent=k;show('session');renderSession();
+  if(secsOf(k)>=goal(k)*60){finish(k,true);return}
+  if(actx&&actx.state==='suspended')actx.resume();
+  startMic().then(function(){if(actx.state==='suspended')actx.resume();wake()},function(){
+    $('status').textContent='The microphone is off. Allow it in Safari settings, then try again.';
+  });
+}
+function stopSession(){flush();who=null;hearing=false;document.body.classList.remove('hearing');homeSig='';show('home');renderHome()}
+function finish(k,already){
+  var g=goal(k);who=null;hearing=false;document.body.classList.remove('hearing');
+  $('donering').innerHTML=ringSvg(g,g*60,false);
+  $('donemsg').textContent=already?'Already done today, '+k+'!':'All done, '+k+'!';
+  $('donesub').textContent=g+' minutes of practice today. Nice work.';
+  show('done');if(!already){chime();confetti()}
+}
+
+/* ---------- celebration ---------- */
+function chime(){
+  if(!actx)return;var t=actx.currentTime+.05;
+  [[523.25,0],[659.25,.18],[783.99,.36],[1046.5,.54],[783.99,.9],[1046.5,1.08],[1318.5,1.26]].forEach(function(n){
+    [1,2.01].forEach(function(m,ix){var o=actx.createOscillator(),g=actx.createGain();o.type='sine';o.frequency.value=n[0]*m;
+      g.gain.setValueAtTime(0,t+n[1]);g.gain.linearRampToValueAtTime(ix?.05:.22,t+n[1]+.01);g.gain.exponentialRampToValueAtTime(.0001,t+n[1]+1.4);
+      o.connect(g);g.connect(actx.destination);o.start(t+n[1]);o.stop(t+n[1]+1.5)});
+  });
+}
+function confetti(){
+  var c=$('fx'),x=c.getContext('2d'),W=c.width=innerWidth,H=c.height=innerHeight,cols=['#e9c46a','#6fdc8c','#f6efe3','#ff9b54','#8ecae6'],P=[];
+  for(var i=0;i<140;i++)P.push({x:Math.random()*W,y:-20-Math.random()*H*.4,vx:(Math.random()-.5)*3,vy:2+Math.random()*3,r:5+Math.random()*6,a:Math.random()*6,c:cols[i%5]});
+  var t0=Date.now();(function f(){x.clearRect(0,0,W,H);P.forEach(function(p){p.x+=p.vx;p.y+=p.vy;p.a+=.1;x.save();x.translate(p.x,p.y);x.rotate(p.a);x.fillStyle=p.c;x.fillRect(-p.r/2,-p.r/2,p.r,p.r*1.6);x.restore()});if(Date.now()-t0<4500)requestAnimationFrame(f);else x.clearRect(0,0,W,H)})();
+}
+
+/* ---------- keep the screen awake, go full screen on tap ---------- */
+var lock=null;function wake(){try{if(navigator.wakeLock&&!lock)navigator.wakeLock.request('screen').then(function(l){lock=l;l.addEventListener('release',function(){lock=null})},function(){})}catch(e){}}
+document.addEventListener('visibilitychange',function(){if(!document.hidden)wake()});
+function goFull(){var el=document.documentElement,fn=el.requestFullscreen||el.webkitRequestFullscreen;if(document.fullscreenElement||document.webkitFullscreenElement||!fn)return;try{var p=fn.call(el);if(p&&p.catch)p.catch(function(){})}catch(e){}}
+document.addEventListener('click',goFull);
+
+$('kids').addEventListener('click',function(e){var b=e.target.closest('.kid');if(!b)return;
+  var AC=window.AudioContext||window.webkitAudioContext;if(!actx)actx=new AC();if(actx.state==='suspended')actx.resume();
+  begin(b.getAttribute('data-k'))});
+$('stop').addEventListener('click',stopSession);
+$('back').addEventListener('click',function(){homeSig='';show('home');renderHome()});
+
+$('today').textContent=new Date().toLocaleDateString([],{weekday:'long',month:'long',day:'numeric'})+'. Tap your name, then play. Only minutes with piano sound count.';
+renderHome();refresh();
+setInterval(frame,100);setInterval(second,1000);setInterval(flush,10000);
+setInterval(function(){if(!who)refresh()},15000);
+setInterval(function(){$('today').textContent=new Date().toLocaleDateString([],{weekday:'long',month:'long',day:'numeric'})+'. Tap your name, then play. Only minutes with piano sound count.'},60000);
+})();
+</script>
+</body>
+</html>
